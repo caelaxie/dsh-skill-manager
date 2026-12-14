@@ -52,6 +52,10 @@ test('packaged plugin enforces session-only changes and new-session defaults in 
       name: dsh-fixture
     - id: client-ui-stats
       name: '@deepseek-ai/dsh-experimental-client-ui-stats'
+- id: ui-settings-general
+  name: '@deepseek-ai/dsh-client-ui-settings-general'
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
 - id: agent-default-model
   name: '@deepseek-ai/dsh-agent-default-model'
   config:
@@ -72,7 +76,20 @@ test('packaged plugin enforces session-only changes and new-session defaults in 
     page.on('pageerror', error => errors.push(error.message))
     const button = name => page.getByRole('button', { name, exact: true }).first()
     await page.goto(url)
-    await button('Continue').click({ timeout: 3000 }).catch(() => {})
+    const call = (endpoint, request) => page.evaluate(async ([method, request]) => {
+      const response = await fetch('/api/' + method, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', method, rpcId: crypto.randomUUID(), payload: { args: { request } } }),
+      })
+      const { result } = await response.json()
+      if (!result.ok) throw Error(result.error.message)
+      return result.value
+    }, [endpoint, request])
+
+    const project = join(cwd, 'test-workspace')
+    mkdirSync(project)
+    await call('workspace/create', { path: project })
+    await page.reload()
     await page.getByText('offline-test', { exact: true }).first().waitFor()
     await page.locator('[contenteditable=true],textarea').first().fill('/check-skill sample')
     await button('Send message').click()
@@ -102,15 +119,6 @@ test('packaged plugin enforces session-only changes and new-session defaults in 
     assert.equal(await master.getAttribute('aria-checked'), 'false')
     await button('Done').click()
 
-    const call = (endpoint, request) => page.evaluate(async ([method, request]) => {
-      const response = await fetch('/api/' + method, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'client-request', method, rpcId: crypto.randomUUID(), payload: { args: { request } } }),
-      })
-      const { result } = await response.json()
-      if (!result.ok) throw Error(result.error.message)
-      return result.value
-    }, [endpoint, request])
     const available = async sessionId => (await call('skills/list', { sessionId })).skills.some(s => s.name === 'check-skill')
     const { sessionId } = await call('session/create', {})
     assert.equal(await available(sessionId), false)
