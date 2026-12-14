@@ -69,3 +69,7 @@ Use Conventional Commits on `main`. After CI passes, Release Please opens or upd
 To enable npm publishing, configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for `@caelaxie/dsh-skill-manager`. Select `caelaxie/dsh-skill-manager` and `release.yml`, allow direct publishing, and leave the environment blank. Set the GitHub Actions repository variable `NPM_PUBLISH` to `true`. The publish job uses GitHub OIDC to publish the same archive with provenance.
 
 If an upload fails, rerun the failed job. To retry an existing release, run **CI and release** from its version tag. The workflow verifies the commit, package name, version, and checksum. It refuses to replace an existing asset with different contents.
+
+## License
+
+[Apache License, Version 2.0](LICENSE)

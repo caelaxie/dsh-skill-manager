@@ -1,6 +1,7 @@
 {
   "name": "@caelaxie/dsh-skill-manager",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "Per-session skill availability and new-session defaults for DeepSeek Harness",
   "repository": {
     "type": "git",
