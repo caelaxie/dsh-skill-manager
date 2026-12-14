@@ -1,0 +1,95 @@
+{
+  "name": "@caelaxie/dsh-skill-manager",
+  "version": "0.1.0",
+  "description": "Per-session skill availability and new-session defaults for DeepSeek Harness",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caelaxie/dsh-skill-manager.git"
+  },
+  "homepage": "https://github.com/caelaxie/dsh-skill-manager#readme",
+  "bugs": {
+    "url": "https://github.com/caelaxie/dsh-skill-manager/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "skills"
+  ],
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./typert": "./lib/typert.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "lib",
+    "docs/*.png",
+    "cordis.patch.yml"
+  ],
+  "packageManager": "pnpm@10.33.3",
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": "0.3.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-session-controller"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "pnpm typecheck && vite build && vite build --mode client",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "prepack": "pnpm build",
+    "test:host": "pnpm pack --pack-destination dist && node --test tests/host/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-scope": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-skill": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@types/node": "^22.19.0",
+    "@types/react": "^19.2.0",
+    "playwright-core": "^1.63.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "~5.9.3",
+    "vite": "8.4.2",
+    "zod": "4.6.6"
+  }
+}
