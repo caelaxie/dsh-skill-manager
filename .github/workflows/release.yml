@@ -46,10 +46,13 @@ jobs:
           if-no-files-found: error
 
   host:
-    name: Harness integration
+    name: Harness integration (${{ matrix.dsh }})
     needs: check
     runs-on: macos-15
     timeout-minutes: 10
+    strategy:
+      matrix:
+        dsh: ['0.3.0-rc.1', '0.3.0-rc.2']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,8 +68,7 @@ jobs:
           path: dist
       - name: Install the matching Harness CLI outside the plugin
         run: |
-          version=$(node -p 'require("./package.json").engines.dsh')
-          npm install --prefix "$RUNNER_TEMP/harness" "@deepseek-ai/dsh@$version" pnpm@11.29.1
+          npm install --prefix "$RUNNER_TEMP/harness" "@deepseek-ai/dsh@${{ matrix.dsh }}" pnpm@11.29.1
           echo "$RUNNER_TEMP/harness/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Test the packed plugin in DSH Web
         run: |
