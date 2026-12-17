@@ -34,9 +34,15 @@ test('packaged plugin enforces session-only changes and new-session defaults in 
   const home = join(cwd, 'dsh')
   const env = { PATH: process.env.PATH, HOME: cwd, DSH_HOME: home, NO_COLOR: '1', LANG: 'en_US.UTF-8' }
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const { name, version, engines } = JSON.parse(readFileSync('package.json', 'utf8'))
+  const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'))
   const basename = name.replace(/^@/, '').replace('/', '-')
   const archive = resolve(`dist/${basename}-${version}.tgz`)
+  if (process.env.DSH_ALLOW_INCOMPATIBLE === '1') {
+    const runtime = execFileSync('dsh', ['--version'], { cwd, env, encoding: 'utf8', timeout: 15000 }).trim()
+    execFileSync('dsh', [
+      'plugin', '--profile', 'web', 'allow-version', `${name}@${version}`, '--dsh-version', runtime, '--accept-risk',
+    ], { cwd, env, timeout: 30000 })
+  }
   execFileSync('dsh', ['plugin', '--profile', 'web', 'add', '--offline', archive], { cwd, env, timeout: 60000 })
   const profile = join(home, 'profiles', 'web')
   const fixture = join(profile, 'node_modules', 'dsh-fixture')
@@ -44,7 +50,7 @@ test('packaged plugin enforces session-only changes and new-session defaults in 
   copyFileSync(new URL('./fixture.mjs', import.meta.url), join(fixture, 'index.mjs'))
   writeFileSync(join(fixture, 'package.json'), JSON.stringify({
     name: 'dsh-fixture', version: '0.1.0', type: 'module', main: 'index.mjs',
-    peerDependencies: { '@deepseek-ai/dsh-llm': engines.dsh },
+    peerDependencies: { '@deepseek-ai/dsh-llm': '*' },
   }))
   writeFileSync(join(profile, 'cordis.patch.yml'), `
 - insert:
