@@ -6,7 +6,7 @@ Choose which skills DeepSeek Harness can use in each session. Set defaults for f
 
 ## Install on Desktop
 
-Use DeepSeek Harness 0.3.0-rc.1 or 0.3.0-rc.2. Open the desktop app once to initialize the profile. Quit the app fully before you install the plugin. If you installed the earlier unscoped build, remove it with `dsh plugin --profile desktop remove dsh-skill-manager` first.
+Use DeepSeek Harness 0.3.x (0.3.0-rc.1 or later, before 0.4.0). Open the desktop app once to initialize the profile. Quit the app fully before you install the plugin. If you installed the earlier unscoped build, remove it with `dsh plugin --profile desktop remove dsh-skill-manager` first.
 
 For a local build, follow [Build and test](#build-and-test). For a published version, download the archive and `SHA256SUMS` from the [latest GitHub release](https://github.com/caelaxie/dsh-skill-manager/releases/latest). Run these commands in the download directory.
 

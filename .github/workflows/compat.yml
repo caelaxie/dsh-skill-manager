@@ -1,0 +1,185 @@
+name: Harness compatibility canary
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      dsh:
+        description: 'Specific @deepseek-ai/dsh version or dist-tag (defaults to latest, plus newer next/alpha)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-compat-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      range: ${{ steps.resolve.outputs.range }}
+      targets: ${{ steps.resolve.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c8fd1e94f9c5ce # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pack --pack-destination dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canary-package
+          path: dist/*.tgz
+          if-no-files-found: error
+      - name: Resolve target DeepSeek Harness versions
+        id: resolve
+        env:
+          INPUT_DSH: ${{ github.event.inputs.dsh }}
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/sv" semver@7.8.5
+          node - <<'EOF'
+          const { execFileSync } = require('node:child_process')
+          const { appendFileSync, readFileSync } = require('node:fs')
+          const semver = require(process.env.RUNNER_TEMP + '/sv/node_modules/semver')
+
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+          const range = pkg.engines.dsh
+          const input = (process.env.INPUT_DSH || '').trim()
+          const candidates = []
+
+          if (input) {
+            const version = execFileSync('npm', ['view', `@deepseek-ai/dsh@${input}`, 'version'], { encoding: 'utf8' }).trim()
+            if (!semver.valid(version)) throw new Error(`Invalid @deepseek-ai/dsh version: ${version}`)
+            candidates.push({ channel: 'manual', version })
+          } else {
+            const tags = JSON.parse(execFileSync('npm', ['view', '@deepseek-ai/dsh', 'dist-tags', '--json'], { encoding: 'utf8' }))
+            if (!semver.valid(tags.latest)) throw new Error(`Invalid latest dist-tag: ${tags.latest}`)
+            candidates.push({ channel: 'latest', version: tags.latest })
+            for (const channel of ['next', 'alpha']) {
+              const version = tags[channel]
+              if (semver.valid(version) && semver.gt(version, tags.latest)) {
+                candidates.push({ channel, version })
+              }
+            }
+          }
+
+          const seen = new Set()
+          const targets = []
+          for (const entry of candidates) {
+            if (seen.has(entry.version)) continue
+            seen.add(entry.version)
+            targets.push({
+              ...entry,
+              withinRange: semver.satisfies(entry.version, range, { includePrerelease: true }),
+            })
+          }
+
+          appendFileSync(process.env.GITHUB_OUTPUT, `range=${range}\n`)
+          appendFileSync(process.env.GITHUB_OUTPUT, `targets=${JSON.stringify(targets)}\n`)
+          console.log('Resolved targets:', JSON.stringify({ range, targets }))
+          EOF
+
+  probe:
+    name: Probe ${{ matrix.target.channel }} (${{ matrix.target.version }})
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJson(needs.prepare.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c8fd1e94f9c5ce # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canary-package
+          path: dist
+      - name: Install target Harness CLI outside the plugin
+        env:
+          DSH_VERSION: ${{ matrix.target.version }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/harness" "@deepseek-ai/dsh@$DSH_VERSION" pnpm@11
+          echo "$RUNNER_TEMP/harness/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Test the packed plugin in DSH Web
+        id: host
+        continue-on-error: true
+        env:
+          DSH_ALLOW_INCOMPATIBLE: ${{ matrix.target.withinRange && '0' || '1' }}
+        run: node --test --test-timeout=120000 tests/host/*.test.mjs
+      - name: Report compatibility status
+        if: github.event_name == 'schedule' || (github.ref == 'refs/heads/main' && github.event.inputs.dsh == '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANNEL: ${{ matrix.target.channel }}
+          VERSION: ${{ matrix.target.version }}
+          RANGE: ${{ needs.prepare.outputs.range }}
+          WITHIN_RANGE: ${{ matrix.target.withinRange }}
+          OUTCOME: ${{ steps.host.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="DSH compatibility (${CHANNEL})"
+          existing=$(gh issue list --repo "$GH_REPO" --state open --search "$title in:title" --limit 50 --json number,title,body \
+            | jq -r --arg title "$title" '[.[] | select(.title == $title)][0] // empty')
+          number=$(printf '%s' "$existing" | jq -r '.number // empty')
+
+          if [ "$WITHIN_RANGE" = "true" ] && [ "$OUTCOME" = "success" ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --repo "$GH_REPO" \
+                --comment "Passing again on \`@deepseek-ai/dsh@${VERSION}\` (within \`${RANGE}\`). Run: ${RUN_URL}"
+            fi
+            exit 0
+          fi
+
+          if [ "$WITHIN_RANGE" = "true" ]; then
+            status="regression"
+            summary="Host integration tests failed on \`@deepseek-ai/dsh@${VERSION}\`, which is inside declared \`engines.dsh\` (\`${RANGE}\`)."
+          elif [ "$OUTCOME" = "success" ]; then
+            status="widen-ready"
+            summary="Host integration tests passed on \`@deepseek-ai/dsh@${VERSION}\` using an exact-version exemption. Current \`engines.dsh\` is \`${RANGE}\` and can be widened after review."
+          else
+            status="upcoming-incompatible"
+            summary="Host integration tests failed on \`@deepseek-ai/dsh@${VERSION}\`. Current \`engines.dsh\` (\`${RANGE}\`) blocks it cleanly; update the plugin before widening."
+          fi
+
+          marker="<!-- dsh-compat:${VERSION}:${status} -->"
+          body=$(printf '%s\n\n- Channel: `%s`\n- Version: `%s`\n- Declared `engines.dsh`: `%s`\n- Workflow run: %s\n\n%s\n' \
+            "$summary" "$CHANNEL" "$VERSION" "$RANGE" "$RUN_URL" "$marker")
+
+          if [ -z "$number" ]; then
+            gh issue create --repo "$GH_REPO" --title "$title" --body "$body"
+          elif ! printf '%s' "$existing" | jq -r '.body' | grep -Fq "$marker"; then
+            gh issue edit "$number" --repo "$GH_REPO" --body "$body"
+            gh issue comment "$number" --repo "$GH_REPO" --body "$summary Run: ${RUN_URL}"
+          fi
+      - name: Enforce probe outcome
+        env:
+          OUTCOME: ${{ steps.host.outcome }}
+          WITHIN_RANGE: ${{ matrix.target.withinRange }}
+          VERSION: ${{ matrix.target.version }}
+          RANGE: ${{ needs.prepare.outputs.range }}
+        run: |
+          if [ "$WITHIN_RANGE" = "false" ] && [ "$OUTCOME" = "success" ]; then
+            echo "::warning::@deepseek-ai/dsh@${VERSION} passed with an exemption; widen engines.dsh (${RANGE}) to support it."
+            exit 0
+          fi
+          [ "$OUTCOME" = "success" ]
